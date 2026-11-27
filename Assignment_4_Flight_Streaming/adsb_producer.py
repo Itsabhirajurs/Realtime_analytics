@@ -440,9 +440,9 @@ def main():
     if not 0 <= args.radius <= 250:
         parser.error("Radius must be between 0 and 250 NM.")
 
-    if args.interval < 600:
+    if args.interval < 300:
         parser.error(
-            "Use at least 600 seconds between API polls."
+            "Use at least 300 seconds between API polls."
         )
 
     session = requests.Session()

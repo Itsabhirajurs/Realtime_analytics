@@ -208,7 +208,7 @@ def insert_common_event(cur, event, message):
             %s, %s, %s, %s, %s, %s, %s, %s,
             %s, %s, %s
         )
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (event_id) DO NOTHING
         RETURNING event_id
         """,
         (

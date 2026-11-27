@@ -3,7 +3,9 @@
 import logging
 from pathlib import Path
 
+# pyrefly: ignore[missing-import]
 from pyflink.common import Configuration
+# pyrefly: ignore[missing-import]
 from pyflink.table import EnvironmentSettings, TableEnvironment
 
 from config import (
@@ -128,7 +130,7 @@ WITH (
     'topic' = '{KAFKA_TOPIC_FLIGHTS}',
     'properties.bootstrap.servers' = '{KAFKA_BROKER}',
     'properties.group.id' = '{CONSUMER_GROUP_ID}',
-    'scan.startup.mode' = 'latest-offset',
+    'scan.startup.mode' = 'earliest-offset',
     'format' = 'json',
     'json.fail-on-missing-field' = 'false',
     'json.ignore-parse-errors' = 'false'
