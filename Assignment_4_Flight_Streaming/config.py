@@ -105,8 +105,8 @@ KAFKA_REQUEST_TIMEOUT_MS = 15000
 # ---------------------------------------------------------------------
 
 POSTGRES_CONFIG = {
-    "dbname": os.getenv("POSTGRES_DB", "phyphox_db"),
-    "user": os.getenv("POSTGRES_USER", "postgres"),
+    "dbname": os.getenv("POSTGRES_DB", "aeropulse_db"),
+    "user": os.getenv("POSTGRES_USER", "aeropulse_user"),
     "password": os.getenv("POSTGRES_PASSWORD", ""),
     "host": os.getenv("POSTGRES_HOST", "localhost"),
     "port": env_int("POSTGRES_PORT", 5432),

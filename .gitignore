@@ -12,3 +12,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.log
+
+# Local API response cache
+flight_cache.json

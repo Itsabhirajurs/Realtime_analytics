@@ -1,79 +1,263 @@
-"""Database inspection script for Assignment 4: Flight Streaming Analytics.
+"""Inspect AeroPulse PostgreSQL event, state, alert and error tables."""
 
-Displays flight telemetry summaries, phase distributions, and triggered alerts.
-"""
+import logging
 
-from config import POSTGRES_CONFIG
 import psycopg2
+from psycopg2.extras import RealDictCursor
 
-conn = psycopg2.connect(**POSTGRES_CONFIG)
-cur = conn.cursor()
+from config import POSTGRES_CONFIG, validate_postgres_config
 
-print("\n" + "=" * 80)
-print("✈️   POSTGRESQL FLIGHT RADAR & TELEMETRY SUMMARY")
-print("=" * 80)
 
-# 1. Total Counts & Phase Distribution
-cur.execute(
-    "SELECT flight_phase, COUNT(*) FROM flight_telemetry GROUP BY flight_phase"
-    " ORDER BY count DESC;"
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s | %(message)s",
 )
-phases = cur.fetchall()
 
-print("\n📊 Active Aircraft by Flight Phase:")
-for phase, count in phases:
-  icon = (
-      "🛫"
-      if phase == "CLIMBING"
-      else ("✈️" if phase == "CRUISING" else ("🛬" if phase == "DESCENDING" else "🅿️"))
-  )
-  print(f"   {icon} {phase:<15} : {count} aircraft")
+logger = logging.getLogger("aeropulse.database_check")
 
-# 2. Sample Live Flights in Telemetry Table
-cur.execute("""
-    SELECT flight_iata, airline_name, dep_iata, arr_iata, altitude_m, speed_kmh, flight_phase, delay_status, dep_delay
-    FROM flight_telemetry 
-    ORDER BY altitude_m DESC 
-    LIMIT 10;
-""")
-sample_flights = cur.fetchall()
 
-print("\n🌍 Top 10 Highest Cruising Flights (Live in Database):")
-print("-" * 80)
-print(
-    f"{'FLIGHT':<10} | {'AIRLINE':<22} | {'ROUTE':<11} | {'ALTITUDE':<10} |"
-    f" {'SPEED':<10} | {'PHASE':<10} | {'DELAY'}"
-)
-print("-" * 80)
-for f in sample_flights:
-  route = f"{f[2]} ➔ {f[3]}"
-  alt = f"{f[4]:.0f} m"
-  spd = f"{f[5]:.0f} km/h"
-  delay = f"{f[7]} (+{f[8]}m)"
-  print(
-      f"{f[0]:<10} | {f[1][:22]:<22} | {route:<11} | {alt:<10} | {spd:<10} |"
-      f" {f[6]:<10} | {delay}"
-  )
+def main():
 
-# 3. Triggered Flight Alerts
-cur.execute("""
-    SELECT id, flight_iata, airline_name, alert_type, alert_message, created_at 
-    FROM flight_alerts 
-    ORDER BY created_at DESC 
-    LIMIT 5;
-""")
-alerts = cur.fetchall()
+    validate_postgres_config()
 
-print("\n" + "=" * 80)
-print(f"🚨 TRIGGERED SAFETY & DELAY ALERTS (Total Logged: {len(alerts)})")
-print("=" * 80)
-if alerts:
-  for a in alerts:
-    print(f"  [Alert #{a[0]}] {a[1]} ({a[2]}): {a[4]}")
-else:
-  print("  No major alerts logged yet.")
+    connection = psycopg2.connect(**POSTGRES_CONFIG)
 
-print("=" * 80 + "\n")
+    try:
 
-cur.close()
-conn.close()
+        with connection.cursor(
+            cursor_factory=RealDictCursor
+        ) as cursor:
+
+            print("\n" + "=" * 75)
+            print("AEROPULSE POSTGRESQL FLIGHT ANALYTICS")
+            print("=" * 75)
+
+            # -----------------------------------------------------
+            # 1. EVENT COUNTS
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT
+
+                    COUNT(*) AS total_events,
+
+                    COUNT(DISTINCT flight_identity)
+                        AS unique_flights,
+
+                    COUNT(*) FILTER (
+                        WHERE has_position = TRUE
+                    ) AS events_with_position,
+
+                    COUNT(*) FILTER (
+                        WHERE is_blr_route = TRUE
+                    ) AS blr_route_events
+
+                FROM aeropulse_flight_events;
+            """)
+
+            summary = cursor.fetchone()
+
+            print("\nEVENT SUMMARY")
+            print("-" * 75)
+
+            for key, value in summary.items():
+                print(f"{key:<30}: {value}")
+
+            # -----------------------------------------------------
+            # 2. DATA MODE DISTRIBUTION
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT
+                    data_mode,
+                    COUNT(*) AS event_count,
+                    COUNT(DISTINCT flight_identity) AS unique_flights
+                FROM aeropulse_flight_events
+                GROUP BY data_mode
+                ORDER BY event_count DESC;
+            """)
+
+            print("\nDATA MODE DISTRIBUTION")
+            print("-" * 75)
+
+            for row in cursor.fetchall():
+                print(
+                    f"{row['data_mode']:<20} "
+                    f"events={row['event_count']:<8} "
+                    f"flights={row['unique_flights']}"
+                )
+
+            # -----------------------------------------------------
+            # 3. FLIGHT PHASE DISTRIBUTION
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT
+                    flight_phase,
+                    COUNT(*) AS event_count
+                FROM aeropulse_flight_events
+                GROUP BY flight_phase
+                ORDER BY event_count DESC;
+            """)
+
+            print("\nFLIGHT PHASE DISTRIBUTION")
+            print("-" * 75)
+
+            for row in cursor.fetchall():
+                print(
+                    f"{str(row['flight_phase']):<30} "
+                    f"{row['event_count']}"
+                )
+
+            # -----------------------------------------------------
+            # 4. DELAY DISTRIBUTION
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT
+                    delay_status,
+                    COUNT(*) AS event_count
+                FROM aeropulse_flight_events
+                GROUP BY delay_status
+                ORDER BY event_count DESC;
+            """)
+
+            print("\nDELAY CLASSIFICATION")
+            print("-" * 75)
+
+            for row in cursor.fetchall():
+                print(
+                    f"{str(row['delay_status']):<30} "
+                    f"{row['event_count']}"
+                )
+
+            # -----------------------------------------------------
+            # 5. CURRENT STATE
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT COUNT(*) AS current_flight_count
+                FROM aeropulse_flight_current_state;
+            """)
+
+            current_count = cursor.fetchone()["current_flight_count"]
+
+            print("\nCURRENT FLIGHT STATE")
+            print("-" * 75)
+            print(f"Flights with source observation times: {current_count}")
+
+            # -----------------------------------------------------
+            # 6. RECENT EVENTS
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT
+
+                    flight_iata,
+                    airline_name,
+
+                    dep_iata,
+                    arr_iata,
+
+                    dep_delay,
+                    arr_delay,
+
+                    delay_status,
+                    flight_phase,
+
+                    data_mode,
+                    source_observed_at
+
+                FROM aeropulse_flight_events
+
+                ORDER BY processed_at DESC NULLS LAST
+
+                LIMIT 10;
+            """)
+
+            print("\nRECENT FLIGHT EVENTS")
+            print("-" * 75)
+
+            for row in cursor.fetchall():
+
+                flight = row["flight_iata"] or "UNKNOWN"
+                airline = row["airline_name"] or "UNKNOWN"
+
+                route = (
+                    f"{row['dep_iata'] or '?'}"
+                    f" -> "
+                    f"{row['arr_iata'] or '?'}"
+                )
+
+                print(
+                    f"{flight:<12} | "
+                    f"{airline[:18]:<18} | "
+                    f"{route:<12} | "
+                    f"{str(row['delay_status']):<16} | "
+                    f"{str(row['flight_phase']):<25} | "
+                    f"{row['data_mode']}"
+                )
+
+            # -----------------------------------------------------
+            # 7. ALERTS
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT
+
+                    alert_id,
+                    flight_iata,
+                    alert_type,
+                    severity,
+                    alert_message,
+                    detected_at
+
+                FROM aeropulse_flight_alerts
+
+                ORDER BY detected_at DESC
+
+                LIMIT 10;
+            """)
+
+            alerts = cursor.fetchall()
+
+            print("\nRECENT ALERTS")
+            print("-" * 75)
+
+            if not alerts:
+                print("No alerts stored.")
+
+            for alert in alerts:
+
+                print(
+                    f"[{alert['severity']}] "
+                    f"{alert['flight_iata'] or 'UNKNOWN'} | "
+                    f"{alert['alert_type']} | "
+                    f"{alert['alert_message']}"
+                )
+
+            # -----------------------------------------------------
+            # 8. INVALID MESSAGES
+            # -----------------------------------------------------
+
+            cursor.execute("""
+                SELECT COUNT(*) AS rejected_messages
+                FROM aeropulse_ingestion_errors;
+            """)
+
+            rejected = cursor.fetchone()["rejected_messages"]
+
+            print("\nINGESTION HEALTH")
+            print("-" * 75)
+            print(f"Rejected messages: {rejected}")
+
+            print("\n" + "=" * 75)
+            print("DATABASE INSPECTION COMPLETE")
+            print("=" * 75)
+
+    finally:
+        connection.close()
+
+
+if __name__ == "__main__":
+    main()
